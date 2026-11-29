@@ -135,6 +135,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
           FILE_PATH: "data/${{ steps.fetch.outputs.filename }}"
+          FILENAME: ${{ steps.fetch.outputs.filename }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "⚠️ Секреты Telegram не найдены. Пропуск отправки."
@@ -143,13 +144,17 @@ jobs:
           
           echo "📤 Отправка файла в Telegram тред..."
           
-          curl -s -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendDocument" \
-            -F chat_id="$TELEGRAM_CHAT_ID" \
-            -F message_thread_id="$TELEGRAM_THREAD_ID" \
-            -F document=@"$FILE_PATH" \
-            -F caption="📊 *Новые данные по похожим книгам Литрес*
+          # Формируем текст сообщения в переменную, чтобы избежать проблем с переносами строк в YAML
+          CAPTION="📊 *Новые данные по похожим книгам Литрес*
+
+📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
+📁 Файл: \`${FILENAME}\`"
+
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            -F chat_id="${TELEGRAM_CHAT_ID}" \
+            -F message_thread_id="${TELEGRAM_THREAD_ID}" \
+            -F document=@"${FILE_PATH}" \
+            -F caption="${CAPTION}" \
+            -F parse_mode="Markdown"
           
           echo "✅ Файл успешно отправлен в Telegram!"
-          📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
-          📁 Файл: \`${{ steps.fetch.outputs.filename }}\`" \
-                      -F parse_mode="Markdown"
