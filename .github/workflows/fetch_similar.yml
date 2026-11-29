@@ -1,14 +1,20 @@
 name: LitRes Similar Books Fetch
 
 on:
-  workflow_dispatch: # Запуск вручную по кнопке "Run workflow"
-  # schedule:
-  #   - cron: '0 8 * * *' # Раскомментируйте для ежедневного запуска в 08:00 UTC
+  workflow_dispatch: # Ручной запуск
+  schedule:
+    - cron: '0 8 * * *' # Автоматический запуск каждый день в 08:00 UTC
 
 jobs:
-  fetch-data:
+  fetch-and-save:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Разрешение на коммит и пуш в репозиторий
+
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -18,11 +24,13 @@ jobs:
         run: pip install requests
 
       - name: Run fetch script
+        id: fetch
         run: |
           python3 << 'EOF'
           import requests
           import csv
           import time
+          import os
           from datetime import datetime
 
           BASE_URL = "https://api.litres.ru/foundation/api/arts/73795536/similar"
@@ -83,23 +91,71 @@ jobs:
                   
               time.sleep(DELAY)
               
+          # Создаем папку data, если её нет, чтобы не засорять корень репозитория
+          os.makedirs("data", exist_ok=True)
+          filepath = os.path.join("data", filename)
+          
           fieldnames = [
               "datetime", "rank", "book_title", "book_id", "author", "author_id",
               "knn", "i2i", "ratings_count", "avg_rating", "price",
               "knn_model_version", "i2i_model_version"
           ]
           
-          with open(filename, "w", newline="", encoding="utf-8") as f:
+          with open(filepath, "w", newline="", encoding="utf-8") as f:
               writer = csv.DictWriter(f, fieldnames=fieldnames)
               writer.writeheader()
               writer.writerows(all_books)
               
-          print(f"✅ Готово! Файл создан: {filename}")
+          print(f"✅ Готово! Файл создан: {filepath}")
+          
+          # Передаем имя файла в следующие шаги GitHub Actions
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f"filename={filename}\n")
           EOF
 
-      - name: Upload CSV as Artifact
+      - name: Commit and push CSV to repository
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/*.csv
+          git commit -m "chore: add new litres data ${{ steps.fetch.outputs.filename }}" || echo "No changes to commit"
+          git push
+
+      - name: Upload CSV as Artifact (для подстраховки)
         uses: actions/upload-artifact@v4
         with:
           name: litres-similar-books
-          path: "*.csv"
+          path: "data/*.csv"
           retention-days: 7
+
+      - name: Send CSV to Telegram
+        if: success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
+          FILE_PATH: "data/${{ steps.fetch.outputs.filename }}"
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "⚠️ Секреты Telegram не найдены. Пропуск отправки."
+            exit 0
+          fi
+          
+          echo "📤 Отправка файла в Telegram тред..."
+          
+          curl -s -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendDocument" \
+            -F chat_id="$TELEGRAM_CHAT_ID" \
+            -F message_thread_id="$TELEGRAM_THREAD_ID" \
+            -F document=@"$FILE_PATH" \
+            -F caption="📊 *Новые данные по похожим книгам Литрес*
+
+📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
+📁 Файл: \`${{ steps.fetch.outputs.filename }}\`" \
+            -F parse_mode="Markdown"
+          
+          echo "✅ Файл успешно отправлен в Telegram!"
+📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
+📁 Файл: \`${{ steps.fetch.outputs.filename }}\`" \
+            -F parse_mode="Markdown"
+          
+          echo "✅ Файл успешно отправлен в Telegram!"
