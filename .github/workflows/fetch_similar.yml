@@ -1,15 +1,15 @@
 name: LitRes Similar Books Fetch
 
 on:
-  workflow_dispatch: # Ручной запуск
+  workflow_dispatch:
   schedule:
-    - cron: '0 8 * * *' # Автоматический запуск каждый день в 08:00 UTC
+    - cron: '0 8 * * *'
 
 jobs:
   fetch-and-save:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # Разрешение на коммит и пуш в репозиторий
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -27,10 +27,7 @@ jobs:
         id: fetch
         run: |
           python3 << 'EOF'
-          import requests
-          import csv
-          import time
-          import os
+          import requests, csv, time, os
           from datetime import datetime
 
           BASE_URL = "https://api.litres.ru/foundation/api/arts/73795536/similar"
@@ -42,73 +39,47 @@ jobs:
           datetime_str = now.strftime("%Y-%m-%d-%H-%M-%S")
           filename = f"{now.strftime('%Y_%m_%d_%H_%M_%S')}_similar_73795536.csv"
           
-          knn_version = "unknown"
-          i2i_version = "unknown"
+          knn_version, i2i_version = "unknown", "unknown"
 
           rank = 1
           for offset in OFFSETS:
-              url = f"{BASE_URL}?offset={offset}"
-              print(f"Загрузка: {url}")
-              
-              response = requests.get(url)
+              response = requests.get(f"{BASE_URL}?offset={offset}")
               response.raise_for_status()
               payload = response.json().get("payload", {})
               
               if offset == 0:
                   for model in payload.get("models_info", []):
-                      if model.get("name") == "item_knn_cosine":
-                          knn_version = model.get("version", "unknown")
-                      elif model.get("name") == "coactions_i2i":
-                          i2i_version = model.get("version", "unknown")
+                      if model.get("name") == "item_knn_cosine": knn_version = model.get("version", "unknown")
+                      elif model.get("name") == "coactions_i2i": i2i_version = model.get("version", "unknown")
               
-              books = payload.get("data", [])
-              rec_meta = payload.get("recommendations_meta", {})
-              
-              for book in books:
+              for book in payload.get("data", []):
                   book_id = str(book["id"])
                   persons = book.get("persons", [])
-                  author_name = persons[0]["full_name"] if persons else "Unknown"
-                  author_id = persons[0]["id"] if persons else None
-                  
-                  meta = rec_meta.get(book_id, {})
+                  meta = payload.get("recommendations_meta", {}).get(book_id, {})
                   
                   all_books.append({
-                      "datetime": datetime_str,
-                      "rank": rank,
-                      "book_title": book["title"],
-                      "book_id": book["id"],
-                      "author": author_name,
-                      "author_id": author_id,
-                      "knn": meta.get("item_knn_cosine") if meta.get("item_knn_cosine") is not None else 0,
-                      "i2i": meta.get("coactions_i2i") if meta.get("coactions_i2i") is not None else 0,
+                      "datetime": datetime_str, "rank": rank, "book_title": book["title"],
+                      "book_id": book["id"], "author": persons[0]["full_name"] if persons else "Unknown",
+                      "author_id": persons[0]["id"] if persons else None,
+                      "knn": meta.get("item_knn_cosine") or 0,
+                      "i2i": meta.get("coactions_i2i") or 0,
                       "ratings_count": book["rating"]["rated_total_count"],
                       "avg_rating": book["rating"]["rated_avg"],
-                      "price": book["prices"]["final_price"] if book["prices"]["final_price"] is not None else 0,
-                      "knn_model_version": knn_version,
-                      "i2i_model_version": i2i_version
+                      "price": book["prices"]["final_price"] or 0,
+                      "knn_model_version": knn_version, "i2i_model_version": i2i_version
                   })
                   rank += 1
-                  
               time.sleep(DELAY)
               
-          # Создаем папку data, если её нет, чтобы не засорять корень репозитория
           os.makedirs("data", exist_ok=True)
           filepath = os.path.join("data", filename)
-          
-          fieldnames = [
-              "datetime", "rank", "book_title", "book_id", "author", "author_id",
-              "knn", "i2i", "ratings_count", "avg_rating", "price",
-              "knn_model_version", "i2i_model_version"
-          ]
+          fieldnames = ["datetime", "rank", "book_title", "book_id", "author", "author_id", "knn", "i2i", "ratings_count", "avg_rating", "price", "knn_model_version", "i2i_model_version"]
           
           with open(filepath, "w", newline="", encoding="utf-8") as f:
               writer = csv.DictWriter(f, fieldnames=fieldnames)
               writer.writeheader()
               writer.writerows(all_books)
               
-          print(f"✅ Готово! Файл создан: {filepath}")
-          
-          # Передаем имя файла в следующие шаги GitHub Actions
           with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
               f.write(f"filename={filename}\n")
           EOF
@@ -120,13 +91,6 @@ jobs:
           git add data/*.csv
           git commit -m "chore: add new litres data ${{ steps.fetch.outputs.filename }}" || echo "No changes to commit"
           git push
-
-      - name: Upload CSV as Artifact (для подстраховки)
-        uses: actions/upload-artifact@v4
-        with:
-          name: litres-similar-books
-          path: "data/*.csv"
-          retention-days: 7
 
       - name: Send CSV to Telegram
         if: success()
@@ -142,13 +106,10 @@ jobs:
             exit 0
           fi
           
-          echo "📤 Отправка файла в Telegram тред..."
-          
-          # Формируем текст сообщения в переменную, чтобы избежать проблем с переносами строк в YAML
           CAPTION="📊 *Новые данные по похожим книгам Литрес*
 
-          📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
-          📁 Файл: \`${FILENAME}\`"
+📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
+📁 Файл: \`${FILENAME}\`"
 
           curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
             -F chat_id="${TELEGRAM_CHAT_ID}" \
@@ -156,5 +117,47 @@ jobs:
             -F document=@"${FILE_PATH}" \
             -F caption="${CAPTION}" \
             -F parse_mode="Markdown"
+
+      - name: Update GitHub Gist
+        if: success()
+        env:
+          GIST_PAT: ${{ secrets.GIST_PAT }}
+          FILE_PATH: "data/${{ steps.fetch.outputs.filename }}"
+        run: |
+          python3 << 'EOF'
+          import os, requests
+
+          gist_id = "50fef364755f4faa41b24aba2aac6a47"
+          token = os.environ.get("GIST_PAT")
+          file_path = os.environ.get("FILE_PATH")
           
-          echo "✅ Файл успешно отправлен в Telegram!"
+          if not token:
+              print("⚠️ GIST_PAT не найден. Пропуск обновления Gist.")
+              exit(0)
+
+          with open(file_path, "r", encoding="utf-8") as f:
+              content = f.read()
+
+          # Используем статичное имя файла внутри Gist, чтобы ссылка на raw-данные не менялась
+          gist_filename = "latest_similar_73795536.csv"
+
+          url = f"https://api.github.com/gists/{gist_id}"
+          headers = {
+              "Authorization": f"token {token}",
+              "Accept": "application/vnd.github.v3+json"
+          }
+          data = {
+              "files": {
+                  gist_filename: {
+                      "content": content
+                  }
+              }
+          }
+
+          response = requests.patch(url, headers=headers, json=data)
+          if response.status_code == 200:
+              print(f"✅ Gist успешно обновлен: https://gist.github.com/{gist_id}")
+          else:
+              print(f"❌ Ошибка обновления Gist: {response.status_code}")
+              print(response.text)
+          EOF
