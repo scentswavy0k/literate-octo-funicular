@@ -148,14 +148,10 @@ jobs:
             -F message_thread_id="$TELEGRAM_THREAD_ID" \
             -F document=@"$FILE_PATH" \
             -F caption="📊 *Новые данные по похожим книгам Литрес*
-
-📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
-📁 Файл: \`${{ steps.fetch.outputs.filename }}\`" \
-            -F parse_mode="Markdown"
           
           echo "✅ Файл успешно отправлен в Telegram!"
-📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
-📁 Файл: \`${{ steps.fetch.outputs.filename }}\`" \
-            -F parse_mode="Markdown"
+          📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
+          📁 Файл: \`${{ steps.fetch.outputs.filename }}\`" \
+                      -F parse_mode="Markdown"
           
           echo "✅ Файл успешно отправлен в Telegram!"
