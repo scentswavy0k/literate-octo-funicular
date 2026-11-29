@@ -147,8 +147,8 @@ jobs:
           # Формируем текст сообщения в переменную, чтобы избежать проблем с переносами строк в YAML
           CAPTION="📊 *Новые данные по похожим книгам Литрес*
 
-📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
-📁 Файл: \`${FILENAME}\`"
+          📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
+          📁 Файл: \`${FILENAME}\`"
 
           curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
             -F chat_id="${TELEGRAM_CHAT_ID}" \
