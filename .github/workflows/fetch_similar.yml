@@ -153,5 +153,3 @@ jobs:
           📅 Дата сбора: $(date +'%Y-%m-%d %H:%M:%S UTC')
           📁 Файл: \`${{ steps.fetch.outputs.filename }}\`" \
                       -F parse_mode="Markdown"
-          
-          echo "✅ Файл успешно отправлен в Telegram!"
